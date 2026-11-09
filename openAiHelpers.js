@@ -1,6 +1,7 @@
 var OPENAI_DEFAULT_MODEL = "gpt-4o-mini";
 
 const { appendApiLog } = require("./db");
+const { getPromptPolicy } = require("./prompts");
 
 function requireEnv(name) {
   const v = process.env[name];
@@ -40,27 +41,15 @@ function extractOutputText(json) {
   return text.trim();
 }
 
-async function callOpenAIForHint({ level, task, code }) {
+async function callOpenAIForHint({ level, task, code, topic = "default" }) {
   const apiKey = requireEnv("OPENAI_API_KEY");
   const model = process.env.OPENAI_MODEL || OPENAI_DEFAULT_MODEL;
 
   const taskBlock =
     `ЗАДАНИЕ:\n${task.text}\n\n` + `ПРИМЕР:\n${formatExample(task.example)}\n`;
 
-  // Жёсткие правила: не выдавать готовое решение
-  const policy =
-    `ВАЖНО:\n` +
-    `- НИКОГДА не выдавай полностью готовое решение задачи.\n` +
-    `- Не пиши полный код программы целиком.\n` +
-    `- Пиши простым человеческим языком, без заумных формулировок.\n` +
-    `- Убедись, что программа написана на Python 3. Если нет, укажи в своем ответе, что программа должна быть написана на Python.\n` +
-    `- Если видишь 1-2 синтаксические ошибки, явно укажи их место. Если таких ошибок 3 и более, дружелюбно поругай ученика за незнание синтаксиса, но укажи только на две ошибки. Предложи остальные ошибки найти ученику самостоятельно.\n` +
-    `- НЕ НАДО предлагать решения, использующие блоки try-catch или функции. Исходи из стиля программирования ученика.`;
-
-  const hintStyle =
-    level === 1
-      ? `Подсказка 1: Аккуратно укажи, где логическая ошибка/пропуск, и в каком направлении исправлять. НЕ показывай код решения.`
-      : `Подсказка 2: Явная помощь. Можно привести 1-2 небольших фрагмента кода, но НЕ полный алгоритм целиком и НЕ полный ответ. Можно написать "вставь это в цикл/в ветвление" и оставить что-то с пометкой "доделать".`;
+  // Достаем готовые правила и стиль подсказки из внешнего файла
+  const { policy, hintStyle } = getPromptPolicy({ level, topic: task.topic || topic });
 
   const userPrompt =
     `${taskBlock}\n` +

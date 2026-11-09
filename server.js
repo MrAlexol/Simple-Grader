@@ -16,11 +16,10 @@ const {
   readAllUsers,
   readAllResults,
   readAllTasks,
+  appendAnswer,
+  setResultSubmitted,
 } = require("./db");
-const {
-  callOpenAIForHint,
-  callOpenAIForAnswerVerdict,
-} = require("./openAiHelpers");
+const { callOpenAIForHint } = require("./openAiHelpers");
 
 const PUBLIC_DIR = path.join(__dirname, "public");
 
@@ -112,9 +111,18 @@ async function handleApi(req, res, url) {
     }
 
     const tasks = await findTasksByIds(user.tasks || []);
+
+    // ПОДТЯГИВАЕМ СТАТУС SUBMITTED ИЗ РЕЗУЛЬТАТОВ
+    const results = await readAllResults();
+    const userResults = results.filter((r) => r.user_id === user.id);
+    const enrichedTasks = tasks.map((t) => {
+      const resRow = userResults.find((r) => r.task_id === t.id);
+      return { ...t, submitted: resRow ? Boolean(resRow.submitted) : false };
+    });
+
     return sendJson(res, 200, {
       user: { id: user.id, doc_id: user.doc_id, tasks: user.tasks || [] },
-      tasks,
+      tasks: enrichedTasks, // ВОЗВРАЩАЕМ ЗАДАЧИ СО СТАТУСОМ
     });
   }
 
@@ -167,14 +175,12 @@ async function handleApi(req, res, url) {
         message = await callOpenAIForHint({ level: 2, task, code });
         await incrementHintsUsed(user.id, taskId, 1);
       } else if (action === "answer") {
-        message = await callOpenAIForAnswerVerdict({ task, code });
-
-        const OK = "Отлично, ответ принят";
-        await setResultCheck(user.id, taskId, message === OK);
+        await appendAnswer({ user_id: user.id, task_id: taskId, code });
+        await setResultSubmitted(user.id, taskId, true);
+        message = "Ответ успешно сохранен и отправлен на проверку.";
       } else {
         console.log("[UNKNOWN ACTION]", action);
-        message = "Найдены ошибки при автоматической проверке решения";
-        await setResultCheck(user.id, taskId, false);
+        message = "Неизвестное действие";
       }
     } catch (e) {
       console.error("OpenAI API error:", e?.message || e);
@@ -217,6 +223,7 @@ async function handleApi(req, res, url) {
       resMap.set(`${r.user_id}:${r.task_id}`, {
         hints_used: Number(r.hints_used || 0),
         check: Boolean(r.check),
+        submitted: Boolean(r.submitted),
       });
     }
 
@@ -241,7 +248,11 @@ async function handleApi(req, res, url) {
         const userTaskIds = (u.tasks || []).map(Number);
         for (const tid of userTaskIds) {
           const key = `${u.id}:${tid}`;
-          cells[tid] = resMap.get(key) || { hints_used: 0, check: false }; // если записи нет, считаем 0/false
+          cells[tid] = resMap.get(key) || {
+            hints_used: 0,
+            check: false,
+            submitted: false,
+          };
         }
         return {
           doc_id: u.doc_id,

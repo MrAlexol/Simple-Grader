@@ -9,6 +9,7 @@ const TASKS_FILE = path.join(DB_DIR, "tasks.txt");
 const LOGS_FILE = path.join(DB_DIR, "logs.txt");
 const APILOGS_FILE = path.join(DB_DIR, "apilogs.txt");
 const RESULTS_FILE = path.join(DB_DIR, "results.txt");
+const ANSWERS_FILE = path.join(DB_DIR, "answers.txt");
 
 async function ensureDir(dir) {
   try {
@@ -116,6 +117,7 @@ async function ensureDbFiles() {
   await ensureFile(LOGS_FILE, "");
   await ensureFile(APILOGS_FILE, "");
   await ensureFile(RESULTS_FILE, "");
+  await ensureFile(ANSWERS_FILE, "");
 }
 
 async function findUserByDocId(docId) {
@@ -173,12 +175,16 @@ async function getOrCreateResult(user_id, task_id) {
       task_id,
       hints_used: 0,
       check: false,
+      submitted: false,
       ts_created: new Date().toISOString(),
       ts_updated: new Date().toISOString(),
     };
     rows.push(row);
     await writeJsonLines(RESULTS_FILE, rows);
   }
+  
+  // Для поддержки старых записей, у которых этого поля еще нет
+  if (row.submitted === undefined) row.submitted = false;
 
   return row;
 }
@@ -223,6 +229,28 @@ async function readAllTasks() {
   return await readJsonLines(TASKS_FILE);
 }
 
+async function appendAnswer({ user_id, task_id, code }) {
+  await appendJsonLine(ANSWERS_FILE, {
+    id: randomUUID(),
+    ts: new Date().toISOString(),
+    user_id,
+    task_id,
+    code
+  });
+}
+
+async function setResultSubmitted(user_id, task_id, submitted = true) {
+  const rows = await readJsonLines(RESULTS_FILE);
+  const idx = rows.findIndex((r) => r.user_id === user_id && r.task_id === task_id);
+  if (idx === -1) return null;
+
+  rows[idx].submitted = Boolean(submitted);
+  rows[idx].ts_updated = new Date().toISOString();
+
+  await writeJsonLines(RESULTS_FILE, rows);
+  return rows[idx];
+}
+
 module.exports = {
   ensureDbFiles,
   findUserByDocId,
@@ -236,4 +264,6 @@ module.exports = {
   readAllUsers,
   readAllResults,
   readAllTasks,
+  appendAnswer,
+  setResultSubmitted,
 };

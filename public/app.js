@@ -20,6 +20,13 @@ const els = {
   resultsOverlay: document.getElementById("resultsOverlay"),
   closeResultsBtn: document.getElementById("closeResultsBtn"),
   resultsBackdrop: document.getElementById("resultsBackdrop"),
+  submittedBanner: document.getElementById("submittedBanner"),
+  editorControls: document.getElementById("editorControls"),
+  fileInput: document.getElementById("fileInput"),
+  uploadBtn: document.getElementById("uploadBtn"),
+  fileName: document.getElementById("fileName"),
+  dropZone: document.getElementById("dropZone"),
+  dropOverlay: document.getElementById("dropOverlay"),
 };
 
 let state = {
@@ -132,6 +139,18 @@ function renderTask() {
     `${inputLines}\n\n` +
     `Выходные данные\n` +
     `${outputLines}`;
+
+  // Управление кнопкой ответа
+  if (task.submitted) {
+    els.editorControls.classList.add("hidden");
+    els.submittedBanner.classList.remove("hidden");
+  } else {
+    els.editorControls?.classList.remove("hidden");
+    els.submittedBanner?.classList.add("hidden");
+    if (els.code) els.code.value = "";
+    if (els.fileName) els.fileName.textContent = ""; // Очищаем имя файла
+    if (els.fileInput) els.fileInput.value = ""; // Сбрасываем input
+  }
 }
 
 function renderResultsTable(view) {
@@ -155,16 +174,15 @@ function renderResultsTable(view) {
   const tbodyRows = rows
     .map((r) => {
       const tds = taskIds.map((tid) => {
-        // показываем значение только если это задание относится к пользователю
         const belongs = Array.isArray(r.tasks) && r.tasks.includes(tid);
         if (!belongs) return `<td></td>`;
 
         const cell = r.cells?.[tid];
         const hints = cell ? Number(cell.hints_used || 0) : 0;
-        const ok = cell ? Boolean(cell.check) : false;
 
-        const cls = ok ? "cellOk" : "cellBad";
-        const resultText = ok ? "принято" : "не принято";
+        const submitted = cell ? Boolean(cell.submitted) : false;
+        const cls = submitted ? "cellOk" : "cellBad";
+        const resultText = submitted ? "отправлено" : "не отправлялось";
 
         return `<td class="${cls}">${hints}, ${resultText}</td>`;
       });
@@ -201,7 +219,6 @@ function openResults() {
 function closeResults() {
   els.resultsOverlay.classList.add("hidden");
 }
-
 
 async function loadTasks() {
   const docId = els.docId.value.trim();
@@ -268,6 +285,8 @@ async function submit(action) {
 
   setBusy(true, action);
 
+  let isSubmittedAnswer = false;
+
   try {
     const resp = await fetch("/api/submit", {
       method: "POST",
@@ -284,12 +303,51 @@ async function submit(action) {
     if (!resp.ok) throw new Error(data?.error || "Неизвестная ошибка");
 
     showResult(data.message || "OK", "ok");
+
+    if (action === "answer") {
+      task.submitted = true;
+      isSubmittedAnswer = true;
+    }
   } catch (e) {
     console.log("submit error:", e);
     showResult(`Ошибка: ${e.message}`, "error");
   } finally {
     setBusy(false);
+
+    // Перерисовываем задачу после того, как сбросили флаг загрузки
+    if (isSubmittedAnswer) {
+      renderTask();
+    }
   }
+}
+
+function readAndSetCodeFile(file) {
+  if (!file) return;
+
+  // Разрешённые расширения файлов
+  const allowedExtensions = [".py", ".txt"];
+  const fileNameLower = file.name.toLowerCase();
+  
+  // Проверяем, заканчивается ли имя файла на одно из допустимых расширений
+  const isAllowed = allowedExtensions.some((ext) => fileNameLower.endsWith(ext));
+
+  if (!isAllowed) {
+    showResult("Можно загружать только файлы Python (.py) или текстовые файлы (.txt).", "error");
+    return;
+  }
+
+  const reader = new FileReader();
+  reader.onload = (event) => {
+    els.code.value = event.target.result;
+    els.fileName.textContent = `Загружен: ${file.name}`;
+    hideResult(); // Скрываем прошлую ошибку, если она была
+  };
+
+  reader.onerror = () => {
+    showResult("Ошибка при чтении файла", "error");
+  };
+
+  reader.readAsText(file);
 }
 
 els.loadBtn.addEventListener("click", loadTasks);
@@ -310,6 +368,67 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && !els.resultsOverlay.classList.contains("hidden")) {
     closeResults();
   }
+});
+
+// Клик по визуальной кнопке вызывает системное окно выбора файла
+els.uploadBtn.addEventListener("click", () => {
+  els.fileInput.click();
+});
+
+// Чтение файла при выборе
+els.fileInput.addEventListener("change", (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+
+  const reader = new FileReader();
+  reader.onload = (event) => {
+    els.code.value = event.target.result; // Вставляем содержимое файла в textarea
+    els.fileName.textContent = `Загружен: ${file.name}`;
+  };
+  reader.onerror = () => {
+    showStatus("Ошибка при чтении файла", "error");
+  };
+
+  reader.readAsText(file);
+});
+
+// Отменяем стандартное поведение браузера (чтобы он не открывал файл в новой вкладке)
+["dragenter", "dragover", "dragleave", "drop"].forEach((eventName) => {
+  els.dropZone.addEventListener(eventName, (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+  });
+});
+
+// Показываем оверлей при заносе файла
+["dragenter", "dragover"].forEach((eventName) => {
+  els.dropZone.addEventListener(eventName, () => {
+    els.dropOverlay?.classList.remove("hidden");
+  });
+});
+
+// Скрываем оверлей при уходе курсора с файлом
+els.dropZone.addEventListener("dragleave", (e) => {
+  // Проверяем, что курсор реально вышел за пределы dropZone
+  if (!els.dropZone.contains(e.relatedTarget)) {
+    els.dropOverlay?.classList.add("hidden");
+  }
+});
+
+// Обработка самого сброса файла (Drop)
+els.dropZone.addEventListener("drop", (e) => {
+  els.dropOverlay?.classList.add("hidden");
+
+  const files = e.dataTransfer?.files;
+  if (files && files.length > 0) {
+    readAndSetCodeFile(files[0]);
+  }
+});
+
+// Обновляем старый обработчик обычного выбора через кнопку
+els.fileInput.addEventListener("change", (e) => {
+  const file = e.target.files[0];
+  readAndSetCodeFile(file);
 });
 
 // стартовое состояние

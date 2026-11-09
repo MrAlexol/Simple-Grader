@@ -38,14 +38,39 @@
               <pre class="exampleBox" id="taskExample"></pre>
             </div>
 
-            <div class="editor">
+            <div id="submittedBanner" class="submittedBanner hidden">
+              ✓ Ответ отправлен
+            </div>
+
+            <div id="editorControls" class="editor">
               <label class="label" for="code">Ваш код</label>
-              <textarea
-                id="code"
-                class="textarea"
-                rows="10"
-                placeholder="// Вставьте сюда решение..."
-              ></textarea>
+              <!-- Обертка для поля ввода, которая станет зона Drag&Drop -->
+              <div id="dropZone" class="dropZone">
+                <textarea
+                  id="code"
+                  class="textarea"
+                  rows="10"
+                  placeholder="// Напишите код здесь или перетащите сюда файл программы..."
+                ></textarea>
+
+                <!-- Подсказка-оверлей при перетаскивании -->
+                <div id="dropOverlay" class="dropOverlay hidden">
+                  <span>Перетащите файл сюда</span>
+                </div>
+              </div>
+
+              <div class="fileUploadArea">
+                <input
+                  type="file"
+                  id="fileInput"
+                  accept=".py,.txt"
+                  class="hidden"
+                />
+                <button type="button" class="btn secondary" id="uploadBtn">
+                  📁 Загрузить файл с кодом
+                </button>
+                <span id="fileName" class="fileName"></span>
+              </div>
 
               <div class="actions">
                 <button class="btn" id="hint1Btn">Подсказка 1</button>
