@@ -19,7 +19,7 @@ const {
   appendAnswer,
   setResultSubmitted,
 } = require("./db");
-const { callOpenAIForHint } = require("./openAiHelpers");
+const { callOpenAIForHint, prepareCodeForPrompt } = require("./openAiHelpers");
 
 const PUBLIC_DIR = path.join(__dirname, "public");
 
@@ -153,7 +153,21 @@ async function handleApi(req, res, url) {
       });
     }
 
-    console.log("[SUBMIT]", { docId, taskId, action, codeLen: code.length });
+    const codeCheck = prepareCodeForPrompt(code);
+    if (!codeCheck.ok) {
+      return sendJson(res, 400, {
+        ok: false,
+        error: codeCheck.reason,
+      });
+    }
+    const cleanCode = codeCheck.code;
+
+    console.log("[SUBMIT]", {
+      docId,
+      taskId,
+      action,
+      codeLen: cleanCode.length,
+    });
 
     const task = await findTaskById(taskId);
     if (!task) {
@@ -169,13 +183,13 @@ async function handleApi(req, res, url) {
 
     try {
       if (action === "hint1") {
-        message = await callOpenAIForHint({ level: 1, task, code });
+        message = await callOpenAIForHint({ level: 1, task, code: cleanCode });
         await incrementHintsUsed(user.id, taskId, 1);
       } else if (action === "hint2") {
-        message = await callOpenAIForHint({ level: 2, task, code });
+        message = await callOpenAIForHint({ level: 2, task, code: cleanCode });
         await incrementHintsUsed(user.id, taskId, 1);
       } else if (action === "answer") {
-        await appendAnswer({ user_id: user.id, task_id: taskId, code });
+        await appendAnswer({ user_id: user.id, task_id: taskId, code: cleanCode });
         await setResultSubmitted(user.id, taskId, true);
         message = "Ответ успешно сохранен и отправлен на проверку.";
       } else {
@@ -187,7 +201,8 @@ async function handleApi(req, res, url) {
       message = "Ошибка сервера!";
       await appendLog({
         user_id: user.id,
-        body: `action=${action}; task_id=${taskId}\n` + `CODE:\n` + `${code}`,
+        body:
+          `action=${action}; task_id=${taskId}\n` + `CODE:\n` + `${cleanCode}`,
         response: message,
       });
       return sendJson(res, 500, {
@@ -199,7 +214,8 @@ async function handleApi(req, res, url) {
 
     await appendLog({
       user_id: user.id,
-      body: `action=${action}; task_id=${taskId}\n` + `CODE:\n` + `${code}`,
+      body:
+        `action=${action}; task_id=${taskId}\n` + `CODE:\n` + `${cleanCode}`,
       response: message,
     });
 

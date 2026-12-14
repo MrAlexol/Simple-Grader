@@ -1,4 +1,6 @@
 var OPENAI_DEFAULT_MODEL = "gpt-4o-mini";
+const MAX_CODE_CHARS = 4000;
+const MAX_CODE_LINES = 120;
 
 const { appendApiLog } = require("./db");
 const { getPromptPolicy } = require("./prompts");
@@ -45,6 +47,11 @@ async function callOpenAIForHint({ level, task, code, topic = "default" }) {
   const apiKey = requireEnv("OPENAI_API_KEY");
   const model = process.env.OPENAI_MODEL || OPENAI_DEFAULT_MODEL;
 
+  const safeCode =
+    code.length > MAX_CODE_CHARS
+      ? code.slice(0, MAX_CODE_CHARS) + "\n# ... [код обрезан: превышен лимит длины]"
+      : code;
+
   const taskBlock =
     `ЗАДАНИЕ:\n${task.text}\n\n` + `ПРИМЕР:\n${formatExample(task.example)}\n`;
 
@@ -55,7 +62,7 @@ async function callOpenAIForHint({ level, task, code, topic = "default" }) {
     `${taskBlock}\n` +
     `ТЕКСТ ПРОГРАММЫ УЧЕНИКА:\n` +
     "```txt\n" +
-    `${code}\n` +
+    `${safeCode}\n` +
     "```\n\n" +
     `${policy}\n` +
     `${hintStyle}\n\n` +
@@ -210,7 +217,34 @@ async function callOpenAIForAnswerVerdict({ task, code }) {
   return BAD;
 }
 
+function prepareCodeForPrompt(rawCode) {
+  // Нормализуем переводы строк и убираем только пробелы/переносы в самом конце файла,
+  // а также пустые строки в самом начале, сохраняя горизонтальные отступы всех строк
+  const normalized = String(rawCode || "")
+    .replace(/\r\n/g, "\n")
+    .replace(/^(?:[ \t]*\n)+/, "")
+    .trimEnd();
+
+  const lines = normalized.split("\n");
+  if (lines.length > MAX_CODE_LINES) {
+    return {
+      ok: false,
+      reason: `Код слишком длинный (${lines.length} строк). Максимум — ${MAX_CODE_LINES} строк.`,
+    };
+  }
+
+  if (normalized.length > MAX_CODE_CHARS) {
+    return {
+      ok: false,
+      reason: `Код превышает допустимый размер (${normalized.length} из ${MAX_CODE_CHARS} символов).`,
+    };
+  }
+
+  return { ok: true, code: normalized };
+}
+
 module.exports = {
   callOpenAIForHint,
   callOpenAIForAnswerVerdict,
+  prepareCodeForPrompt,
 };
