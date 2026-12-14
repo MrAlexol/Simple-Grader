@@ -3,13 +3,15 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Проверка заданий</title>
+    <title>Byepy Grader</title>
     <link rel="stylesheet" href="/styles.css" />
   </head>
-  <body>
+  <body class="winter-theme">
+    <canvas id="snowCanvas" class="snowCanvas" aria-hidden="true"></canvas>
+
     <div class="app">
       <header class="topbar">
-        <div class="brand">Simple Grader</div>
+        <div class="brand">Byepy Grader <span class="winterBadge">❄️</span></div>
 
         <div class="doc">
           <label class="label" for="docId">Идентификатор</label>
@@ -29,7 +31,7 @@
         <section id="workspace" class="workspace hidden">
           <div class="taskNav" id="taskNav"></div>
 
-          <article class="taskCard">
+          <article class="taskCard" id="taskCard">
             <h2 class="taskTitle" id="taskTitle">Задание</h2>
             <p class="taskText" id="taskText"></p>
 
@@ -85,10 +87,15 @@
           </article>
         </section>
 
-        <!-- Floating button -->
-        <button id="openResultsBtn" class="floatingBtn">
-          Общие результаты
-        </button>
+        <!-- Кнопки в правом нижнем углу -->
+        <div class="bottomRightControls">
+          <button id="toggleWinterBtn" class="floatingBtn winterToggleBtn" type="button">
+            ❄️ Выключить зиму
+          </button>
+          <button id="openResultsBtn" class="floatingBtn" type="button">
+            Общие результаты
+          </button>
+        </div>
 
         <!-- Overlay (hidden by default) -->
         <div id="resultsOverlay" class="overlay hidden">
@@ -113,5 +120,6 @@
 
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
     <script src="/app.js"></script>
+    <script src="/winter.js"></script>
   </body>
 </html>

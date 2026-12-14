@@ -415,3 +415,111 @@ body {
   pointer-events: none;                       /* Чтобы оверлей не мешал событиям */
   z-index: 10;
 }
+
+/* === Центрирование рабочей области и новогодняя тема === */
+
+.app {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  z-index: 1;
+}
+
+.main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  padding-bottom: 64px;
+}
+
+.status {
+  width: 100%;
+  max-width: 820px;
+}
+
+.workspace {
+  width: 100%;
+  max-width: 820px;
+  margin: auto 0;
+}
+
+.taskNav {
+  justify-content: center;
+}
+
+.taskCard {
+  position: relative;
+}
+
+/* Новогодние акценты (активны, пока на body висит класс winter-theme) */
+body.winter-theme {
+  background: radial-gradient(1200px 750px at 50% -10%, #172747, #090d16 70%);
+}
+
+body.winter-theme .topbar,
+body.winter-theme .taskCard {
+  border-color: rgba(186, 224, 255, 0.22);
+  box-shadow: 0 12px 36px rgba(0, 12, 32, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+body.winter-theme .pill.active {
+  border-color: rgba(165, 222, 255, 0.75);
+  box-shadow: 0 0 0 3px rgba(165, 222, 255, 0.18);
+}
+
+.winterBadge {
+  display: inline-block;
+  margin-left: 4px;
+  transition: opacity 0.25s ease, transform 0.25s ease;
+}
+
+body:not(.winter-theme) .winterBadge {
+  opacity: 0;
+  transform: scale(0.5);
+  pointer-events: none;
+}
+
+/* Холст для снежинок и сугробов поверх интерфейса (пропускает клики) */
+.snowCanvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 20;
+  transition: opacity 0.25s ease;
+}
+
+body:not(.winter-theme) .snowCanvas,
+body:has(#resultsOverlay:not(.hidden)) .snowCanvas {
+  opacity: 0;
+}
+
+/* Блок кнопок в правом нижнем углу */
+.bottomRightControls {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* Сбрасываем старый fixed у .floatingBtn, так как теперь позиционируется контейнер */
+.bottomRightControls .floatingBtn {
+  position: static;
+  backdrop-filter: blur(8px);
+}
+
+.winterToggleBtn {
+  border-color: rgba(165, 222, 255, 0.45);
+  background: rgba(24, 42, 72, 0.65);
+}
+
+.winterToggleBtn:hover {
+  border-color: rgba(165, 222, 255, 0.8);
+}
