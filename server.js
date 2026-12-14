@@ -21,20 +21,24 @@ const {
 } = require("./db");
 const { callOpenAIForHint, prepareCodeForPrompt } = require("./openAiHelpers");
 
-const PUBLIC_DIR = path.join(__dirname, "public");
+const PUBLIC_DIR = path.resolve(__dirname, "public");
 
 function sendJson(res, statusCode, obj) {
-  const body = JSON.stringify(obj);
+  const body = Buffer.from(JSON.stringify(obj), "utf-8");
   res.writeHead(statusCode, {
     "Content-Type": "application/json; charset=utf-8",
-    "Content-Length": Buffer.byteLength(body),
+    "Content-Length": body.length,
   });
   res.end(body);
 }
 
 function sendText(res, statusCode, text) {
-  res.writeHead(statusCode, { "Content-Type": "text/plain; charset=utf-8" });
-  res.end(text);
+  const body = Buffer.from(text, "utf-8");
+  res.writeHead(statusCode, {
+    "Content-Type": "text/plain; charset=utf-8",
+    "Content-Length": body.length,
+  });
+  res.end(body);
 }
 
 function contentTypeByExt(ext) {
@@ -53,18 +57,33 @@ function contentTypeByExt(ext) {
 }
 
 async function serveStatic(req, res, pathname) {
-  const safePath = pathname === "/" ? "/index.html" : pathname;
-  const filePath = path.normalize(path.join(PUBLIC_DIR, safePath));
+  let decodedPath = pathname;
+  try {
+    decodedPath = decodeURIComponent(pathname);
+  } catch {
+    return sendText(res, 400, "Bad Request");
+  }
 
-  // Простая защита от выхода из public/
-  if (!filePath.startsWith(PUBLIC_DIR)) {
+  // Отсекаем нулевые байты и приводим корневой путь к index.html
+  if (decodedPath.includes("\0")) {
+    return sendText(res, 400, "Bad Request");
+  }
+
+  const safePath = decodedPath === "/" ? "/index.html" : decodedPath;
+  const filePath = path.resolve(PUBLIC_DIR, `.${safePath.startsWith("/") ? "" : "/"}${safePath}`);
+
+  // Строгая защита от выхода за пределы папки public
+  if (!filePath.startsWith(PUBLIC_DIR + path.sep) && filePath !== PUBLIC_DIR) {
     return sendText(res, 403, "Forbidden");
   }
 
   try {
     const data = await fs.readFile(filePath);
     const ext = path.extname(filePath).toLowerCase();
-    res.writeHead(200, { "Content-Type": contentTypeByExt(ext) });
+    res.writeHead(200, {
+      "Content-Type": contentTypeByExt(ext),
+      "Content-Length": data.length,
+    });
     res.end(data);
   } catch {
     sendText(res, 404, "Not Found");
@@ -112,7 +131,7 @@ async function handleApi(req, res, url) {
 
     const tasks = await findTasksByIds(user.tasks || []);
 
-    // ПОДТЯГИВАЕМ СТАТУС SUBMITTED ИЗ РЕЗУЛЬТАТОВ
+    // Подтягиваем статус submitted из результатов
     const results = await readAllResults();
     const userResults = results.filter((r) => r.user_id === user.id);
     const enrichedTasks = tasks.map((t) => {
@@ -122,7 +141,7 @@ async function handleApi(req, res, url) {
 
     return sendJson(res, 200, {
       user: { id: user.id, doc_id: user.doc_id, tasks: user.tasks || [] },
-      tasks: enrichedTasks, // ВОЗВРАЩАЕМ ЗАДАЧИ СО СТАТУСОМ
+      tasks: enrichedTasks,
     });
   }
 
@@ -189,6 +208,12 @@ async function handleApi(req, res, url) {
         message = await callOpenAIForHint({ level: 2, task, code: cleanCode });
         await incrementHintsUsed(user.id, taskId, 1);
       } else if (action === "answer") {
+        if (!cleanCode || !cleanCode.trim()) {
+          return sendJson(res, 400, {
+            ok: false,
+            error: "Нельзя отправить пустой ответ. Введите или загрузите код.",
+          });
+        }
         await appendAnswer({ user_id: user.id, task_id: taskId, code: cleanCode });
         await setResultSubmitted(user.id, taskId, true);
         message = "Ответ успешно сохранен и отправлен на проверку.";
@@ -201,8 +226,7 @@ async function handleApi(req, res, url) {
       message = "Ошибка сервера!";
       await appendLog({
         user_id: user.id,
-        body:
-          `action=${action}; task_id=${taskId}\n` + `CODE:\n` + `${cleanCode}`,
+        body: `action=${action}; task_id=${taskId}\nCODE:\n${cleanCode}`,
         response: message,
       });
       return sendJson(res, 500, {
@@ -214,8 +238,7 @@ async function handleApi(req, res, url) {
 
     await appendLog({
       user_id: user.id,
-      body:
-        `action=${action}; task_id=${taskId}\n` + `CODE:\n` + `${cleanCode}`,
+      body: `action=${action}; task_id=${taskId}\nCODE:\n${cleanCode}`,
       response: message,
     });
 
@@ -224,14 +247,13 @@ async function handleApi(req, res, url) {
 
   // GET /api/results
   // Возвращает таблицу: строки = doc_id, столбцы = задания (по union task_id),
-  // ячейка = {hints_used, check} или null
+  // ячейка = {hints_used, check, submitted}
   if (req.method === "GET" && url.pathname === "/api/results") {
     const users = await readAllUsers();
     const results = await readAllResults();
     const tasks = await readAllTasks();
 
     const taskById = new Map(tasks.map((t) => [t.id, t]));
-    const userById = new Map(users.map((u) => [u.id, u]));
 
     // Индекс результатов по (user_id, task_id)
     const resMap = new Map();
@@ -255,7 +277,6 @@ async function handleApi(req, res, url) {
       .sort((a, b) => a - b);
 
     // Строки: по doc_id, а по столбцам — только задания, относящиеся к этому пользователю.
-    // (В остальных столбцах будет null)
     const rows = users
       .slice()
       .sort((a, b) => Number(a.doc_id) - Number(b.doc_id))
@@ -273,7 +294,7 @@ async function handleApi(req, res, url) {
         return {
           doc_id: u.doc_id,
           tasks: userTaskIds,
-          cells, // { [task_id]: {hints_used, check} }
+          cells,
         };
       });
 
@@ -291,7 +312,7 @@ async function main() {
 
   const server = http.createServer(async (req, res) => {
     try {
-      const url = new URL(req.url, `http://${req.headers.host}`);
+      const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
 
       if (url.pathname.startsWith("/api/")) {
         return await handleApi(req, res, url);
@@ -305,8 +326,10 @@ async function main() {
   });
 
   const PORT = process.env.PORT || 3000;
-  server.listen(PORT, () => {
-    console.log(`Server running: http://localhost:${PORT}`);
+  const HOST = process.env.HOST || "127.0.0.1";
+
+  server.listen(PORT, HOST, () => {
+    console.log(`Server running on http://${HOST}:${PORT}`);
   });
 }
 
