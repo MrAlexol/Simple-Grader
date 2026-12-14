@@ -2,3 +2,5 @@
 *.log
 db/*
 !.keep
+export
+node_modules
